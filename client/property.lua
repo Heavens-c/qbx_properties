@@ -143,7 +143,39 @@ local function prepareManageMenu()
             onSelect = function()
                 ToggleDecorating()
             end
-        }
+        },
+        {
+            title = 'Manage Interactions',
+            icon = 'gears',
+            arrow = true,
+            onSelect = function()
+                OpenInteractionEditor()
+            end
+        },
+        {
+            title = 'Manage Garages',
+            icon = 'car',
+            arrow = true,
+            onSelect = function()
+                OpenGarageManager()
+            end
+        },
+        {
+            title = 'Sell Property',
+            icon = 'dollar-sign',
+            arrow = true,
+            onSelect = function()
+                local alert = lib.alertDialog({
+                    header = 'Sell Property',
+                    content = 'Are you sure you want to sell this property? You will receive a partial refund.',
+                    centered = true,
+                    cancel = true,
+                })
+                if alert == 'confirm' then
+                    TriggerServerEvent('qbx_properties:server:sellProperty', lib.callback.await('qbx_properties:callback:getCurrentPropertyId'))
+                end
+            end
+        },
     }
     if isPropertyRental then
         options[#options+1] = {
@@ -193,18 +225,25 @@ local function checkInteractions()
         ['clothing'] = function(coords)
             qbx.drawText3d({ coords = coords, text = locale('drawtext.clothing') })
             if IsControlJustPressed(0, 38) then
-                exports['illenium-appearance']:startPlayerCustomization(function(appearance)
-                    if appearance then
-                        TriggerServerEvent("illenium-appearance:server:saveAppearance", appearance)
-                    end
-                end, {
-                    components = true, componentConfig = { masks = true, upperBody = true, lowerBody = true, bags = true, shoes = true, scarfAndChains = true, bodyArmor = true, shirts = true, decals = true, jackets = true },
-                    props = true, propConfig = { hats = true, glasses = true, ear = true, watches = true, bracelets = true },
-                    enableExit = true,
-                })
+                local success, _ = pcall(function()
+                    exports['illenium-appearance']:startPlayerCustomization(function(appearance)
+                        if appearance then
+                            TriggerServerEvent("illenium-appearance:server:saveAppearance", appearance)
+                        end
+                    end, {
+                        components = true, componentConfig = { masks = true, upperBody = true, lowerBody = true, bags = true, shoes = true, scarfAndChains = true, bodyArmor = true, shirts = true, decals = true, jackets = true },
+                        props = true, propConfig = { hats = true, glasses = true, ear = true, watches = true, bracelets = true },
+                        enableExit = true,
+                    })
+                end)
+                if not success then
+                    lib.notify({ type = 'error', description = 'Clothing system not available' })
+                end
             end
             if IsControlJustPressed(0, 47) then
-                TriggerEvent('illenium-appearance:client:openOutfitMenu')
+                pcall(function()
+                    TriggerEvent('illenium-appearance:client:openOutfitMenu')
+                end)
             end
         end,
         ['logout'] = function(coords)
@@ -223,7 +262,10 @@ local function checkInteractions()
             for i = 1, #interactions do
                 if #(playerCoords - interactions[i].coords) < 1.5 and not IsDecorating then
                     sleep = 0
-                    interactOptions[interactions[i].type](interactions[i].coords)
+                    local handler = interactOptions[interactions[i].type]
+                    if handler then
+                        handler(interactions[i].coords)
+                    end
                 end
             end
             Wait(sleep)
@@ -294,14 +336,21 @@ RegisterNetEvent('qbx_properties:client:unloadProperty', function()
     end
     interiorShell = nil
     DecorationObjects = {}
+
+    -- Clear dynamic interactions
+    TriggerEvent('qbx_properties:client:clearDynamicInteractions')
 end)
+
+-- =============================================================================
+-- Property Selection Menu (supports multi-unit buildings)
+-- =============================================================================
 
 local function singlePropertyMenu(property, noBackMenu)
     local options = {}
     if QBX.PlayerData.citizenid == property.owner or lib.table.contains(json.decode(property.keyholders), QBX.PlayerData.citizenid) then
         options[#options + 1] = {
             title = locale('menu.enter'),
-            icon = 'cog',
+            icon = 'door-open',
             arrow = true,
             onSelect = function()
                 DoScreenFadeOut(1000)
@@ -378,27 +427,88 @@ local function propertyMenu(propertyList, owned)
             end
         }
     }
+
+    -- Group by building if building_id exists
+    local standaloneProperties = {}
+    local buildingGroups = {}
+
     for i = 1, #propertyList do
-        if owned and propertyList[i].owner == QBX.PlayerData.citizenid or lib.table.contains(json.decode(propertyList[i].keyholders), QBX.PlayerData.citizenid) then
+        local prop = propertyList[i]
+        if prop.building_id then
+            buildingGroups[prop.building_id] = buildingGroups[prop.building_id] or {}
+            buildingGroups[prop.building_id][#buildingGroups[prop.building_id] + 1] = prop
+        else
+            standaloneProperties[#standaloneProperties + 1] = prop
+        end
+    end
+
+    -- Add building groups
+    for buildingId, units in pairs(buildingGroups) do
+        local buildingName = units[1].property_name:match("(.+) Unit") or ('Building ' .. buildingId)
+        local vacantCount = 0
+        for _, unit in ipairs(units) do
+            if not unit.owner then vacantCount = vacantCount + 1 end
+        end
+
+        options[#options + 1] = {
+            title = buildingName,
+            icon = 'building',
+            description = string.format('%d units (%d available)', #units, vacantCount),
+            arrow = true,
+            onSelect = function()
+                local unitOptions = {}
+                for _, unit in ipairs(units) do
+                    local unitLabel = unit.unit_number and string.format('Unit %s', unit.unit_number) or unit.property_name
+                    local status = unit.owner == QBX.PlayerData.citizenid and '🔑 Owned'
+                        or (unit.owner and '🔒 Occupied' or '✅ Available')
+
+                    if not owned or unit.owner == QBX.PlayerData.citizenid or lib.table.contains(json.decode(unit.keyholders), QBX.PlayerData.citizenid) then
+                        unitOptions[#unitOptions + 1] = {
+                            title = string.format('%s — %s', unitLabel, status),
+                            icon = 'home',
+                            description = string.format('$%s', unit.price),
+                            arrow = true,
+                            onSelect = function()
+                                singlePropertyMenu(unit)
+                            end
+                        }
+                    end
+                end
+                lib.registerContext({
+                    id = 'qbx_properties_buildingUnits',
+                    title = buildingName,
+                    menu = 'qbx_properties_propertiesMenu',
+                    options = unitOptions,
+                })
+                lib.showContext('qbx_properties_buildingUnits')
+            end
+        }
+    end
+
+    -- Add standalone properties
+    for i = 1, #standaloneProperties do
+        local prop = standaloneProperties[i]
+        if owned and (prop.owner == QBX.PlayerData.citizenid or lib.table.contains(json.decode(prop.keyholders), QBX.PlayerData.citizenid)) then
             options[#options + 1] = {
-                title = propertyList[i].property_name,
+                title = prop.property_name,
                 icon = 'home',
                 arrow = true,
                 onSelect = function()
-                    singlePropertyMenu(propertyList[i])
+                    singlePropertyMenu(prop)
                 end
             }
         elseif not owned then
             options[#options + 1] = {
-                title = propertyList[i].property_name,
+                title = prop.property_name,
                 icon = 'home',
                 arrow = true,
                 onSelect = function()
-                    singlePropertyMenu(propertyList[i])
+                    singlePropertyMenu(prop)
                 end
             }
         end
     end
+
     lib.registerContext({
         id = 'qbx_properties_propertiesMenu',
         title = locale('menu.properties'),
@@ -416,6 +526,45 @@ function PreparePropertyMenu(propertyCoords)
     end
 end
 
+local entranceZones = {}
+
+local function clearEntranceZones()
+    for _, zone in pairs(entranceZones) do
+        zone:remove()
+    end
+    entranceZones = {}
+end
+
+local function registerEntranceZone(coords)
+    local key = string.format("%.2f_%.2f_%.2f", coords.x, coords.y, coords.z)
+    if entranceZones[key] then return end
+
+    entranceZones[key] = lib.zones.sphere({
+        coords = coords,
+        radius = 1.6,
+        debug = false,
+        inside = function()
+            qbx.drawText3d({ coords = coords, text = locale('drawtext.view_property') })
+            if IsControlJustPressed(0, 38) then
+                PreparePropertyMenu(coords)
+            end
+        end
+    })
+end
+
+local function setupAllEntranceZones(coordsList)
+    clearEntranceZones()
+    for i = 1, #sharedConfig.apartmentOptions do
+        local data = sharedConfig.apartmentOptions[i]
+        registerEntranceZone(data.enter)
+    end
+    if coordsList then
+        for i = 1, #coordsList do
+            registerEntranceZone(coordsList[i])
+        end
+    end
+end
+
 CreateThread(function()
     for i = 1, #sharedConfig.apartmentOptions do
         local data = sharedConfig.apartmentOptions[i]
@@ -426,21 +575,12 @@ CreateThread(function()
     end
 
     properties = lib.callback.await('qbx_properties:callback:loadProperties')
-    while true do
-        local sleep = 800
-        local playerCoords = GetEntityCoords(cache.ped)
-        for i = 1, #properties do
-            if #(playerCoords - properties[i].xyz) < 1.6 then
-                sleep = 0
-                qbx.drawText3d({ coords = properties[i].xyz, text = locale('drawtext.view_property') })
-                if IsControlJustPressed(0, 38) then
-                    PreparePropertyMenu(properties[i])
-                end
-            end
-        end
-        Wait(sleep)
-    end
+    setupAllEntranceZones(properties)
 end)
+
+-- =============================================================================
+-- Player Concealment
+-- =============================================================================
 
 RegisterNetEvent('qbx_properties:client:concealPlayers', function(playerIds)
     local players = GetActivePlayers()
@@ -469,4 +609,11 @@ end)
 RegisterNetEvent('qbx_properties:client:addProperty', function(propertyCoords)
     if lib.table.contains(properties, propertyCoords) then return end
     properties[#properties + 1] = propertyCoords
+    registerEntranceZone(propertyCoords)
+end)
+
+-- Refresh properties list (e.g., after deletion)
+RegisterNetEvent('qbx_properties:client:refreshProperties', function()
+    properties = lib.callback.await('qbx_properties:callback:loadProperties')
+    setupAllEntranceZones(properties)
 end)

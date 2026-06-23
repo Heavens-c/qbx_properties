@@ -12,7 +12,7 @@ local garageHeading = 0.0
 local isPreviewing = false
 
 local function showText()
-    lib.showTextUI('BACKSPACE - Exit  \n ARROW LEFT - Turn left  \n ARROW RIGHT - Turn right  \n ENTER - Confirm Placement')
+    lib.showTextUI('BACKSPACE - Exit  \\n ARROW LEFT - Turn left  \\n ARROW RIGHT - Turn right  \\n ENTER - Confirm Placement')
 end
 
 local function spawnCar()
@@ -106,6 +106,10 @@ local function addGaragePoint()
     lib.hideTextUI()
 end
 
+-- =============================================================================
+-- Interior Preview Menu (existing + MLO support)
+-- =============================================================================
+
 lib.registerMenu({
     id = 'qbx_properties_realtor_menu',
     title = locale('menu.interior_preview'),
@@ -126,6 +130,11 @@ lib.registerMenu({
         {type = 'number', label = locale('alert.price'), description = locale('alert.price_description'), icon = 'dollar-sign', required = true, min = 1},
         {type = 'number', label = locale('alert.rent_interval'), description = locale('alert.rent_interval_description'), icon = 'clock', min = 1, max = 24, step = 1},
         {type = 'checkbox', label = locale('alert.add_garage')},
+        {type = 'select', label = 'Interior Type', options = {
+            { value = 'shell', label = 'Shell (Instanced)' },
+            { value = 'ipl', label = 'IPL (GTA Interior)' },
+            { value = 'mlo', label = 'MLO (Custom Interior)' },
+        }},
     })
     if not input then return end
 
@@ -138,7 +147,25 @@ lib.registerMenu({
         end
     end
 
-    TriggerServerEvent('qbx_properties:server:createProperty', args[scrollIndex], input, playerCoords, garageData)
+    local interiorType = input[5] or 'shell'
+
+    -- For MLO properties, ask for interior coords
+    local mloCoords = nil
+    if interiorType == 'mlo' then
+        local mloInput = lib.inputDialog('MLO Interior Coordinates', {
+            { type = 'number', label = 'Interior X', description = 'X coordinate inside the MLO', required = true, icon = 'location-dot' },
+            { type = 'number', label = 'Interior Y', description = 'Y coordinate inside the MLO', icon = 'location-dot' },
+            { type = 'number', label = 'Interior Z', description = 'Z coordinate inside the MLO', icon = 'location-dot' },
+            { type = 'number', label = 'Heading', description = 'Heading direction (0-360)', icon = 'compass', min = 0, max = 360 },
+        })
+        if mloInput then
+            mloCoords = {
+                exit = { x = mloInput[1], y = mloInput[2], z = mloInput[3], w = mloInput[4] or 0.0 }
+            }
+        end
+    end
+
+    TriggerServerEvent('qbx_properties:server:createProperty', args[scrollIndex], input, playerCoords, garageData, interiorType, mloCoords)
 end)
 
 RegisterNetEvent('qbx_properties:client:createProperty', function()
@@ -156,4 +183,134 @@ RegisterNetEvent('qbx_properties:client:createProperty', function()
         end
         Wait(3000)
     end
+end)
+
+-- =============================================================================
+-- Building Creation Flow
+-- =============================================================================
+
+RegisterNetEvent('qbx_properties:client:createBuilding', function()
+    local input = lib.inputDialog('Create Building', {
+        { type = 'input', label = 'Building Name', description = 'Name for this apartment building', required = true, min = 3, max = 64, icon = 'building' },
+        { type = 'number', label = 'Max Units', description = 'Maximum number of units (leave blank for unlimited)', icon = 'hashtag', min = 1 },
+    })
+    if not input then return end
+
+    local coords = GetEntityCoords(cache.ped)
+    TriggerServerEvent('qbx_properties:server:createBuilding', {
+        name = input[1],
+        coords = vec3(coords.x, coords.y, coords.z),
+        maxUnits = input[2],
+    })
+end)
+
+-- =============================================================================
+-- Unit Creation Flow (within a building)
+-- =============================================================================
+
+RegisterNetEvent('qbx_properties:client:createUnit', function(buildingId, buildingName)
+    local interiorOptions = {}
+    for k, _ in pairs(sharedConfig.interiors) do
+        interiorOptions[#interiorOptions + 1] = { value = tostring(k), label = tostring(k) }
+    end
+
+    local input = lib.inputDialog(string.format('Create Unit in %s', buildingName), {
+        { type = 'input', label = 'Unit Number', description = 'e.g. 101, 202, A1 (auto-assigned if blank)', icon = 'hashtag' },
+        { type = 'select', label = 'Interior', options = interiorOptions, required = true },
+        { type = 'select', label = 'Interior Type', options = {
+            { value = 'shell', label = 'Shell (Instanced)' },
+            { value = 'ipl', label = 'IPL (GTA Interior)' },
+            { value = 'mlo', label = 'MLO (Custom Interior)' },
+        }, required = true },
+        { type = 'number', label = 'Price', description = 'Purchase price or rent amount', required = true, min = 1, icon = 'dollar-sign' },
+        { type = 'number', label = 'Rent Interval (hours)', description = 'Leave blank if not rentable', icon = 'clock', min = 1, max = 720 },
+    })
+    if not input then return end
+
+    local mloCoords = nil
+    if input[3] == 'mlo' then
+        local mloInput = lib.inputDialog('MLO Interior Coordinates', {
+            { type = 'number', label = 'Interior X', required = true },
+            { type = 'number', label = 'Interior Y' },
+            { type = 'number', label = 'Interior Z' },
+            { type = 'number', label = 'Heading (0-360)', min = 0, max = 360 },
+        })
+        if mloInput then
+            mloCoords = {
+                exit = { x = mloInput[1], y = mloInput[2], z = mloInput[3], w = mloInput[4] or 0.0 }
+            }
+        end
+    end
+
+    TriggerServerEvent('qbx_properties:server:createUnit', {
+        buildingId = buildingId,
+        unitNumber = input[1] and #input[1] > 0 and input[1] or nil,
+        interior = input[2],
+        interiorType = input[3],
+        price = input[4],
+        rentInterval = input[5],
+        mloCoords = mloCoords,
+    })
+end)
+
+-- =============================================================================
+-- Building Management Menu (for realtors)
+-- =============================================================================
+
+RegisterNetEvent('qbx_properties:client:manageBuildingsMenu', function()
+    local buildings = lib.callback.await('qbx_properties:callback:getBuildings')
+    if not buildings or #buildings == 0 then
+        lib.notify({ type = 'info', description = 'No buildings found. Use /createbuilding first.' })
+        return
+    end
+
+    local options = {}
+    for _, building in ipairs(buildings) do
+        options[#options + 1] = {
+            title = building.name,
+            icon = 'building',
+            description = string.format('Units: %d/%s | Occupied: %d',
+                building.occupancy.total,
+                building.max_units and tostring(building.max_units) or '∞',
+                building.occupancy.occupied),
+            arrow = true,
+            onSelect = function()
+                -- Show units in this building
+                local units = lib.callback.await('qbx_properties:callback:getBuildingUnits', false, building.id)
+                local unitOptions = {
+                    {
+                        title = 'Add New Unit',
+                        icon = 'plus',
+                        onSelect = function()
+                            TriggerEvent('qbx_properties:client:createUnit', building.id, building.name)
+                        end
+                    }
+                }
+                if units then
+                    for _, unit in ipairs(units) do
+                        local status = unit.owner and '🔒 Occupied' or '✅ Vacant'
+                        unitOptions[#unitOptions + 1] = {
+                            title = string.format('%s — %s', unit.property_name, status),
+                            icon = 'home',
+                            description = string.format('$%s | %s', unit.price, unit.interior_type or 'shell'),
+                        }
+                    end
+                end
+                lib.registerContext({
+                    id = 'qbx_properties_buildingUnitsManage',
+                    title = building.name,
+                    menu = 'qbx_properties_buildingsMenu',
+                    options = unitOptions,
+                })
+                lib.showContext('qbx_properties_buildingUnitsManage')
+            end
+        }
+    end
+
+    lib.registerContext({
+        id = 'qbx_properties_buildingsMenu',
+        title = 'Building Management',
+        options = options,
+    })
+    lib.showContext('qbx_properties_buildingsMenu')
 end)

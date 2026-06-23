@@ -4,7 +4,13 @@
         "someone_at_door": "Someone is at your door!",
         "keyholder": " has been added as a keyholder.",
         "added_as_keyholder": "You have been added as a keyholder.",
-        "removed_as_keyholder": " has been removed as a keyholder."
+        "removed_as_keyholder": " has been removed as a keyholder.",
+        "property_sold": "Property has been sold.",
+        "property_transferred": "Property ownership has been transferred.",
+        "rent_warning": "Rent payment due soon!",
+        "rent_paid": "Rent payment processed successfully.",
+        "rent_failed": "Failed to pay rent!",
+        "evicted": "You have been evicted for unpaid rent."
     },
     "alert": {
         "give_keys": "Give keys to this person?",
@@ -18,7 +24,13 @@
         "price_description": "The purchasing price or the price deducted for rent",
         "rent_interval": "Rent interval",
         "rent_interval_description": "The interval in which the rent will be deducted in hours (makes the property rentable instead of purchasable)",
-        "add_garage": "Add Garage"
+        "add_garage": "Add Garage",
+        "sell_property": "Sell Property",
+        "sell_property_confirm": "Are you sure you want to sell this property? You will receive a %d%% refund.",
+        "transfer_property": "Transfer Property",
+        "transfer_property_confirm": "Transfer this property to %s?",
+        "delete_property": "Delete Property",
+        "delete_property_confirm": "Are you sure you want to permanently delete this property?"
     },
     "menu": {
         "add_keyholder": "Add Keyholder",
@@ -35,7 +47,15 @@
         "show_owned_properties": "Only show properties you own",
         "interior_preview": "Interior Preview",
         "start_decorating": "Start Decorating",
-        "decorating_categories": "Categories"
+        "decorating_categories": "Categories",
+        "manage_interactions": "Manage Interactions",
+        "manage_garages": "Manage Garages",
+        "sell_property": "Sell Property",
+        "stop_renting": "Stop Renting",
+        "building_management": "Building Management",
+        "create_unit": "Create Unit",
+        "create_building": "Create Building",
+        "list_buildings": "List Buildings"
     },
     "instructButtons": {
         "up": "Up",
@@ -67,6 +87,17 @@
         "buy_property": "Player %s bought property %s.",
         "stop_renting": "Player %s stopped renting property %s.",
         "add_decoration": "Player %s added decoration %s to property %s.",
-        "remove_decoration": "Player %s removed decoration %s from property %s."
+        "remove_decoration": "Player %s removed decoration %s from property %s.",
+        "sell_property": "Player %s sold property %s.",
+        "transfer_property": "Player %s transferred property %s to %s.",
+        "delete_property": "Player %s deleted property %s.",
+        "create_building": "Player %s created building %s.",
+        "create_unit": "Player %s created unit in building %s.",
+        "add_interaction": "Player %s added %s interaction to property %s.",
+        "remove_interaction": "Player %s removed interaction %s from property %s.",
+        "add_garage": "Player %s added garage to property %s.",
+        "remove_garage": "Player %s removed garage from property %s.",
+        "rent_payment": "Rent payment of $%s for property %s by %s.",
+        "rent_eviction": "Player %s evicted from property %s for unpaid rent."
     }
 }
